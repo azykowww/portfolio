@@ -18,12 +18,20 @@
   html,body { margin:0; width:100%; min-height:100%; background:var(--bg); color:#f5f5f5; font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
   body { overscroll-behavior: none; }
   .reader { height:100vh; height:100dvh; display:flex; flex-direction:column; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); overflow:hidden; }
-  .stage { position:relative; flex:1; min-height:0; overflow:hidden; touch-action:pan-y pinch-zoom; cursor:grab; user-select:none; -webkit-user-select:none; }
+  .stage { position:relative; flex:1; min-height:0; overflow:hidden; display:grid;place-items:center; touch-action:none; cursor:grab; user-select:none; -webkit-user-select:none; }
   .stage.dragging { cursor:grabbing; }
-  .track { display:flex; height:100%; width:100%; will-change:transform; transform:translate3d(0,0,0); transition:transform 370ms cubic-bezier(.22,.74,.24,1); }
-  .screen { flex:0 0 100%; min-width:0; height:100%; display:flex; justify-content:center; align-items:center; overflow:hidden; }
-  .spread { display:flex; max-width:100%; max-height:100%; width:min(100%,calc(var(--stage-height) * var(--page-ratio) * var(--page-count))); aspect-ratio:calc(var(--page-ratio)*var(--page-count)); align-items:stretch; box-shadow:0 12px 45px #0005; }
-  .spread img { display:block; min-width:0; width:calc(100% / var(--page-count)); height:100%; object-fit:contain; pointer-events:none; background:#222; }
+  #book { position:relative; flex:none; width:0;height:0; opacity:0; box-shadow:0 12px 44px #0006; touch-action:none!important; }
+  #book.ready { opacity:1; }
+  #book .stf__wrapper { position:absolute; inset:0; width:100%;height:100%;padding:0!important; overflow:visible; }
+  #book .stf__block { position:absolute; inset:0; width:100%;height:100%; }
+  .paper { background:#f6f2e7; position:absolute; overflow:hidden; margin:0; }
+  .paper img { display:block; height:100%;width:100%;object-fit:fill; pointer-events:none; user-select:none; -webkit-user-drag:none; }
+  .paper.--simple::after { content:"";position:absolute;inset:0;pointer-events:none; }
+  .landscape .paper.--simple.--left::after { background:linear-gradient(to left,#0006, #0001 3%,transparent 7%); }
+  .landscape .paper.--simple.--right::after { background:linear-gradient(to right,#0007,#0002 2.8%,transparent 7%); }
+  .stage .fallback { position:absolute; display:grid;place-items:center;inset:0; pointer-events:none; }
+  .stage .fallback img { display:block; max-width:100%;max-height:100%;object-fit:contain; }
+  .stage:has(#book.ready) .fallback { display:none; }
   .toolbar { flex:none; height:58px; display:grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:8px; padding:4px 16px; }
   .brand { display:flex; align-items:center; gap:10px; text-decoration:none; color:var(--muted); font-size:11px; line-height:1.2; letter-spacing:.02em; width:max-content; max-width:100%; }
   .brand svg { width:16px; height:16px; flex:none; }
@@ -48,7 +56,8 @@
 <main class="reader" aria-label="TradeStation case study">
   <h1 class="sr-only">TradeStation — Alexander Zykow</h1>
   <div class="stage" id="stage" role="region" aria-label="Case study pages" tabindex="0">
-    <div class="track" id="track"></div>
+    <div class="fallback" id="fallback"><img src="pages/01.webp" alt="TradeStation cover"></div>
+    <div id="book" aria-label="TradeStation journal"></div>
   </div>
   <div class="progress" aria-hidden="true"><span id="progress"></span></div>
   <footer class="toolbar" aria-label="Page controls">
@@ -79,6 +88,7 @@
 <img src="pages/15.webp" width="832" height="1295" alt="TradeStation case study, page 15">
 <img src="pages/16.webp" width="832" height="1295" alt="TradeStation case study, page 16">
 </div></noscript>
+<script src="page-flip.browser.js"></script>
 <script>
 (() => {
   "use strict";
@@ -88,115 +98,174 @@
     "Positions — list view","List","Selection logic","Dynamic panel",
     "Order Entry","Dynamic panel variants","Design and handoff results","Thank you"
   ];
-  const total = titles.length;
-  const stage = document.querySelector('#stage'), track = document.querySelector('#track');
-  const prev = document.querySelector('#prev'), next = document.querySelector('#next');
-  const count = document.querySelector('#count'), progress = document.querySelector('#progress');
-  const fs = document.querySelector('#fs');
-  const portrait = window.matchMedia('(orientation: portrait)');
+  const total=titles.length, ratio=832/1295;
+  const stage=document.querySelector('#stage'), book=document.querySelector('#book');
+  const prev=document.querySelector('#prev'),next=document.querySelector('#next');
+  const count=document.querySelector('#count'),progress=document.querySelector('#progress');
+  const fs=document.querySelector('#fs'),portrait=matchMedia('(orientation: portrait)');
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
-  const parsedPage=()=>clamp(Number(location.hash.match(/^#page-(\d{1,2})$/)?.[1]) || 1,1,total);
-  let page=parsedPage(), per=portrait.matches ? 1 : 2, gesture=null, screens=[];
-  const group=()=>Math.floor((page-1)/per);
-  const fit=()=>stage.style.setProperty('--stage-height',stage.clientHeight+'px');
-  function loadNear(g) {
-    for(let i=Math.max(0,g-1);i<=Math.min(screens.length-1,g+1);i++){
-      for(const img of screens[i].querySelectorAll('img[data-src]')){
-        img.src=img.dataset.src; delete img.dataset.src;
-      }
+  const parsedPage=()=>clamp(Number(location.hash.match(/^#page-(\d{1,2})$/)?.[1])||1,1,total)-1;
+  let flip=null, gesture=null, resizing=false, anchor=parsedPage(), initialising=true, suppressHash=false, lastSize='';
+  const imgs=[];
+  for(let i=0;i<total;i++){
+    const paper=document.createElement('article');
+    paper.className='paper'; paper.dataset.density='soft'; paper.dataset.page=String(i);
+    const img=document.createElement('img');img.src='pages/'+String(i+1).padStart(2,'0')+'.webp';
+    img.alt='Page '+(i+1)+' of '+total+': '+titles[i]; img.width=832;img.height=1295;
+    img.loading=i<4?'eager':'lazy';img.decoding='async';img.draggable=false;
+    paper.append(img);book.append(paper);imgs.push(img);
+  }
+  function size(){
+    const per=portrait.matches?1:2;
+    let w=Math.max(1,Math.min(stage.clientWidth,stage.clientHeight*ratio*per));
+    let h=w/(ratio*per);
+    const key=[Math.round(w),Math.round(h),per].join(':');
+    if(key===lastSize) return;
+    lastSize=key; w=Math.floor(w);h=Math.floor(h);
+    book.style.width=w+'px';book.style.height=h+'px';
+    book.style.minWidth='0px';book.style.minHeight='0px';
+    book.classList.toggle('landscape',per===2);
+    if(flip&&!initialising){
+      // StPageFlip chooses single-page mode when available width is below twice minWidth.
+      // Set the threshold from the actual device orientation, not a fixed pixel breakpoint.
+      resizing=true;
+      flip.getSettings().minWidth=per===1?w*.75:Math.max(1,w*.3);
+      flip.update(); flip.turnToPage(anchor);
+      resizing=false; sync(false);
     }
+    return {w,h,per,minWidth:per===1?w*.75:Math.max(1,w*.3)};
   }
-  function position(animate=true,dx=0){
-    track.style.transition = animate ? '' : 'none';
-    track.style.transform = 'translate3d(calc(' + (-100*group()) + '% + ' + dx + 'px),0,0)';
-  }
-  function update(animate=true,hash=true){
-    const g=group(), first=g*per+1, last=Math.min(total,first+per-1);
-    loadNear(g);
-    screens.forEach((s,i)=>s.setAttribute('aria-hidden',i===g?'false':'true'));
-    prev.disabled=g===0; next.disabled=last===total;
-    count.textContent=(first===last?String(first):first+'–'+last)+' / '+total;
+  function sync(hash=true){
+    if(!flip)return;
+    const i=flip.getCurrentPageIndex(), per=flip.getOrientation()==='portrait'?1:2;
+    const last=Math.min(total,i+per);
+    count.textContent=(per===1?String(i+1):(i+1)+'–'+last)+' / '+total;
     progress.style.width=(100*last/total)+'%';
-    position(animate);
-    if(hash && location.hash!=='#page-'+String(page).padStart(2,'0')) {
-      history.replaceState(null,'','#page-'+String(page).padStart(2,'0'));
+    prev.disabled=i<=0;next.disabled=last>=total;
+    for(let n=Math.max(0,i-2);n<Math.min(total,i+4);n++)imgs[n].loading='eager';
+    for(const node of book.querySelectorAll('.paper')){
+      const n=Number(node.dataset.page);
+      node.setAttribute('aria-hidden',n>=i&&n<last?'false':'true');
+    }
+    if(hash&&!suppressHash&&!initialising&&!resizing){
+      anchor=i;
+      history.replaceState(null,'','#page-'+String(i+1).padStart(2,'0'));
     }
   }
-  function build(){
-    track.replaceChildren(); screens=[];
-    for(let start=1;start<=total;start+=per){
-      const s=document.createElement('section'); s.className='screen';
-      s.setAttribute('aria-label','Pages '+start+' to '+Math.min(total,start+per-1));
-      const spread=document.createElement('div'); spread.className='spread';
-      spread.style.setProperty('--page-count',String(Math.min(per,total-start+1)));
-      for(let i=start;i<Math.min(start+per,total+1);i++){
-        const img=document.createElement('img'); img.width=832;img.height=1295;
-        img.alt='Page '+i+' of '+total+': '+titles[i-1]; img.draggable=false;
-        img.decoding='async'; img.dataset.src='pages/'+String(i).padStart(2,'0')+'.webp';
-        spread.append(img);
-      }
-      s.append(spread);track.append(s);screens.push(s);
-    }
-    fit(); update(false,false);
+  function move(dir,corner='top'){
+    if(!flip||flip.getState()==='flipping'||(dir<0&&prev.disabled)||(dir>0&&next.disabled))return;
+    if(reduced.matches){
+      const size=flip.getOrientation()==='portrait'?1:2;
+      flip.turnToPage(clamp(flip.getCurrentPageIndex()+dir*size,0,total-1));
+    }else if(dir>0)flip.flipNext(corner);
+    else flip.flipPrev(corner);
   }
-  function move(delta){
-    const target=clamp(group()+delta,0,screens.length-1);
-    if(target===group()){position(true);return;}
-    page=target*per+1; update();
+  function boot(){
+    const box=size(); if(!box||!window.St?.PageFlip)throw new Error('Journal renderer unavailable');
+    window.addEventListener('resize',size);
+    flip=new St.PageFlip(book,{
+      width:832,height:1295,size:'stretch',minWidth:box.minWidth,maxWidth:4096,
+      minHeight:1,maxHeight:4096,usePortrait:true,autoSize:false,
+      showCover:false,drawShadow:true,maxShadowOpacity:.66,flippingTime:800,
+      mobileScrollSupport:false,useMouseEvents:false,showPageCorners:false,
+      clickEventForward:false,disableFlipByClick:false,startPage:anchor
+    });
+    flip.on('flip',()=>sync());
+    flip.on('changeOrientation',()=>{if(!initialising)sync(false)});
+    flip.on('init',()=>{initialising=false;book.classList.add('ready');sync(false);});
+    flip.loadFromHTML(book.querySelectorAll('.paper'));
+    // Keep an exact dimensions-controlled viewport after library initialization.
+    book.style.minWidth='0px';book.style.minHeight='0px';
+    if('ResizeObserver'in window)new ResizeObserver(size).observe(stage);
+    if(portrait.addEventListener)portrait.addEventListener('change',size);else portrait.addListener(size);
+    prev.addEventListener('click',()=>move(-1));next.addEventListener('click',()=>move(1));
   }
-  prev.addEventListener('click',()=>move(-1)); next.addEventListener('click',()=>move(1));
-  stage.addEventListener('pointerdown', e=>{
-    if(!e.isPrimary || (e.pointerType==='mouse' && e.button!==0) || window.visualViewport?.scale>1.05) return;
-    gesture={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now(),dx:0};
+  function cornerPoint(dir,corner){
+    const r=flip.getBoundsRect(), single=flip.getOrientation()==='portrait';
+    return {x:dir>0?r.left+r.width-2:(r.left+(single?r.pageWidth:0)+2),
+      y:corner==='top'?r.top+2:r.top+r.height-2};
+  }
+  function dropGesture(){
+    gesture=null;stage.classList.remove('dragging');
+  }
+  stage.addEventListener('pointerdown',e=>{
+    if(!flip||!e.isPrimary||(e.pointerType==='mouse'&&e.button!==0)||flip.getState()==='flipping')return;
+    gesture={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now(),dir:0,dx:0,dy:0,started:false};
     stage.setPointerCapture(e.pointerId);stage.classList.add('dragging');
-    position(false);
   });
-  stage.addEventListener('pointermove', e=>{
-    if(!gesture || e.pointerId!==gesture.id) return;
-    gesture.dx=e.clientX-gesture.x;
-    const edge=(group()===0&&gesture.dx>0)||(group()===screens.length-1&&gesture.dx<0);
-    position(false,edge?gesture.dx*.22:gesture.dx);
+  stage.addEventListener('pointermove',e=>{
+    if(!gesture||e.pointerId!==gesture.id||!flip)return;
+    const g=gesture;g.dx=e.clientX-g.x;g.dy=e.clientY-g.y;
+    if(!g.dir&&Math.abs(g.dx)>7&&Math.abs(g.dx)>Math.abs(g.dy)){
+      g.dir=g.dx<0?1:-1;const b=book.getBoundingClientRect();
+      g.corner=g.y<b.top+b.height/2?'top':'bottom';
+      if((g.dir<0&&prev.disabled)||(g.dir>0&&next.disabled)||reduced.matches)return;
+      g.start=cornerPoint(g.dir,g.corner);
+      g.started=flip.getFlipController().start(g.start);
+    }
+    if(g.started){
+      // The soft sheet bends along the dragged corner. A small horizontal pull
+      // exposes the reverse side; drawing and shadow follow the pointer.
+      const r=flip.getBoundsRect(), sameDirection=Math.max(0,-g.dir*g.dx);
+      const travel=Math.min(r.pageWidth*1.98,sameDirection*1.8);
+      const bias=(g.corner==='top'?1:-1)*Math.min(r.height*.12,travel*.14);
+      flip.getFlipController().fold({x:g.start.x-g.dir*travel,y:g.start.y+g.dy+bias});
+    }
   });
-  function resetGesture(){gesture=null;stage.classList.remove('dragging');}
   stage.addEventListener('pointerup',e=>{
-    if(!gesture||e.pointerId!==gesture.id) return;
-    const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y,dt=performance.now()-gesture.t;
-    resetGesture();
-    if(Math.abs(dx)>Math.abs(dy) && (Math.abs(dx)>Math.min(90,stage.clientWidth*.14)||(Math.abs(dx)>25&&dt<280))) move(dx<0?1:-1);
-    else if(Math.abs(dx)<9&&Math.abs(dy)<9) move(e.clientX<stage.getBoundingClientRect().left+stage.clientWidth/2?-1:1);
-    else position(true);
+    if(!gesture||gesture.id!==e.pointerId||!flip)return;
+    const g=gesture,dx=e.clientX-g.x,dy=e.clientY-g.y,dt=performance.now()-g.t;
+    const b=book.getBoundingClientRect(),corner=g.y<b.top+b.height/2?'top':'bottom';
+    dropGesture();
+    if(Math.abs(dx)<9&&Math.abs(dy)<9){move(e.clientX<b.left+b.width/2?-1:1,corner);return;}
+    if(g.started){
+      const r=flip.getBoundsRect();
+      const distance=-g.dir*dx;
+      const complete=distance>r.pageWidth*.3||(distance>27&&dt<280);
+      if(complete){
+        // Cross the spine only if the page hasn't already crossed it. This
+        // guarantees a short decisive swipe turns a page rather than snapping back.
+        const travel=Math.max(r.pageWidth*1.04,Math.min(r.pageWidth*1.98,distance*1.8));
+        flip.getFlipController().fold({x:g.start.x-g.dir*travel,y:g.start.y+dy*.35});
+      }
+      flip.getFlipController().stopMove();
+    }else if(Math.abs(dx)>Math.abs(dy)&&Math.abs(dx)>25){move(dx<0?1:-1,corner);}
   });
-  for(const event of ['pointercancel','lostpointercapture']) stage.addEventListener(event,()=>{if(gesture){resetGesture();position(true);}});
-  let wheelSum=0, wheelTime=0, wheelLocked=0;
+  for(const name of ['pointercancel','lostpointercapture'])stage.addEventListener(name,()=>{
+    if(!gesture)return;const g=gesture;dropGesture();
+    if(g.started){flip.getFlipController().fold(g.start);flip.getFlipController().stopMove();}
+  });
+  let wheelSum=0,wheelTime=0,wheelLocked=0;
   stage.addEventListener('wheel',e=>{
     if(e.ctrlKey||Math.abs(e.deltaX)<=Math.abs(e.deltaY))return;
-    e.preventDefault();
-    const now=performance.now();
+    e.preventDefault();const now=performance.now();
     if(now-wheelTime>180)wheelSum=0;
     wheelTime=now;wheelSum+=e.deltaX*(e.deltaMode===1?16:1);
-    if(now>wheelLocked && Math.abs(wheelSum)>55){
-      move(wheelSum>0?1:-1);wheelSum=0;wheelLocked=now+450;
+    if(now>wheelLocked&&Math.abs(wheelSum)>55){
+      move(wheelSum>0?1:-1);wheelSum=0;wheelLocked=now+800;
     }
   },{passive:false});
   window.addEventListener('keydown',e=>{
-    if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+    if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!flip)return;
     if(['ArrowRight','PageDown'].includes(e.key)){e.preventDefault();move(1);}
     if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();move(-1);}
-    if(e.key==='Home'){e.preventDefault();page=1;update();}
-    if(e.key==='End'){e.preventDefault();page=total;update();}
+    if(e.key==='Home'||e.key==='End'){e.preventDefault();flip.turnToPage(e.key==='Home'?0:total-1);}
   });
-  window.addEventListener('hashchange',()=>{page=parsedPage();update(false,false);});
-  function orientationChanged(){const n=portrait.matches?1:2; if(n!==per){resetGesture();per=n;build();}else fit();}
-  if(portrait.addEventListener)portrait.addEventListener('change',orientationChanged);
-  else portrait.addListener(orientationChanged);
-  if('ResizeObserver'in window) new ResizeObserver(fit).observe(stage);
-  else window.addEventListener('resize',fit);
+  window.addEventListener('hashchange',()=>{if(flip){anchor=parsedPage();suppressHash=true;flip.turnToPage(anchor);suppressHash=false;sync(false);}});
   if(!document.documentElement.requestFullscreen||!document.exitFullscreen){fs.hidden=true;fs.style.display='none';}
   else{
-   fs.addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{}});
-   document.addEventListener('fullscreenchange',()=>{fs.setAttribute('aria-label',document.fullscreenElement?'Exit fullscreen':'Enter fullscreen');fit();});
+    fs.addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{}});
+    document.addEventListener('fullscreenchange',()=>{fs.setAttribute('aria-label',document.fullscreenElement?'Exit fullscreen':'Enter fullscreen');size();});
   }
-  build();
+  try{boot();}catch(error){
+    console.error(error);
+    // Keep the portfolio readable even if the vendor script fails.
+    document.querySelector('.reader').style.display='none';
+    const list=document.createElement('div');list.style.cssText='max-width:832px;margin:auto;';
+    for(const img of imgs){const copy=img.cloneNode();copy.loading='lazy';copy.style.cssText='display:block;width:100%;height:auto;margin:0 auto 2px';list.append(copy);}
+    document.body.append(list);
+  }
 })();
 </script>
 </body>
