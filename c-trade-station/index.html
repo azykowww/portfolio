@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#161616">
+<meta name="description" content="TradeStation product design case study by Alexander Zykow. Option Chain, Symbol Header, Depth of Market, Positions and Order Entry.">
+<title>TradeStation — Alexander Zykow</title>
+<meta property="og:title" content="TradeStation — Alexander Zykow">
+<meta property="og:description" content="Product design case study · 16 pages">
+<meta property="og:image" content="https://azykowww.com/c-trade-station/pages/01.webp">
+<meta property="og:url" content="https://azykowww.com/c-trade-station/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" as="image" href="pages/01.webp">
+<style>
+  :root { color-scheme: dark; --bg:#161616; --chrome: #202020; --muted: #a7a7a7; --page-ratio: 0.6424710425; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; width:100%; min-height:100%; background:var(--bg); color:#f5f5f5; font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+  body { overscroll-behavior: none; }
+  .reader { height:100vh; height:100dvh; display:flex; flex-direction:column; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); overflow:hidden; }
+  .stage { position:relative; flex:1; min-height:0; overflow:hidden; touch-action:pan-y pinch-zoom; cursor:grab; user-select:none; -webkit-user-select:none; }
+  .stage.dragging { cursor:grabbing; }
+  .track { display:flex; height:100%; width:100%; will-change:transform; transform:translate3d(0,0,0); transition:transform 370ms cubic-bezier(.22,.74,.24,1); }
+  .screen { flex:0 0 100%; min-width:0; height:100%; display:flex; justify-content:center; align-items:center; overflow:hidden; }
+  .spread { display:flex; max-width:100%; max-height:100%; width:min(100%,calc(var(--stage-height) * var(--page-ratio) * var(--page-count))); aspect-ratio:calc(var(--page-ratio)*var(--page-count)); align-items:stretch; box-shadow:0 12px 45px #0005; }
+  .spread img { display:block; min-width:0; width:calc(100% / var(--page-count)); height:100%; object-fit:contain; pointer-events:none; background:#222; }
+  .toolbar { flex:none; height:58px; display:grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:8px; padding:4px 16px; }
+  .brand { display:flex; align-items:center; gap:10px; text-decoration:none; color:var(--muted); font-size:11px; line-height:1.2; letter-spacing:.02em; width:max-content; max-width:100%; }
+  .brand svg { width:16px; height:16px; flex:none; }
+  .brand span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .nav { display:flex; align-items:center; gap:14px; }
+  button { border:0; color:inherit; font:inherit; background:transparent; min-width:42px; min-height:42px; border-radius:12px; display:grid; place-items:center; cursor:pointer; transition:background .18s, opacity .18s; }
+  button:focus-visible, .brand:focus-visible { outline:2px solid #fff; outline-offset:3px; }
+  button:disabled { opacity:.28; cursor:default; }
+  @media(hover:hover) { button:not(:disabled):hover { background:#ffffff15; } .brand:hover{color:#fff} }
+  button svg { width:20px; height:20px; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; fill:none; }
+  .count { color:var(--muted); font-size:12px; min-width:65px; text-align:center; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .right { display:flex; align-items:center; justify-content:flex-end; gap:12px; color:var(--muted); font-size:11px; }
+  .progress { position:relative; height:2px; background:#ffffff14; flex:none; overflow:hidden; }
+  .progress span { display:block; height:100%; width:0; background:#a8a8a8; transition:width 370ms cubic-bezier(.22,.74,.24,1); }
+  .sr-only { position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0; }
+  @media(max-width:600px){ .toolbar{padding-inline:6px;gap:4px;height:52px;} .nav{gap:4px;} .right label,.brand span { display:none; } .brand{padding:10px} .count{min-width:55px} }
+  @media(max-height:460px) and (orientation:landscape) { .toolbar{height:42px;} button{min-height:36px;} }
+  @media(prefers-reduced-motion:reduce){.track,.progress span,button{transition:none!important}}
+</style>
+</head>
+<body>
+<main class="reader" aria-label="TradeStation case study">
+  <h1 class="sr-only">TradeStation — Alexander Zykow</h1>
+  <div class="stage" id="stage" role="region" aria-label="Case study pages" tabindex="0">
+    <div class="track" id="track"></div>
+  </div>
+  <div class="progress" aria-hidden="true"><span id="progress"></span></div>
+  <footer class="toolbar" aria-label="Page controls">
+    <a class="brand" href="/" aria-label="Back to Alexander Zykow's portfolio"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 4 6.5 10l6 6M6.5 10h10"/></svg><span>Alexander Zykow</span></a>
+    <div class="nav">
+      <button id="prev" type="button" aria-label="Previous page"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+      <span class="count" id="count" role="status" aria-live="polite"></span>
+      <button id="next" type="button" aria-label="Next page"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+    </div>
+    <div class="right"><label aria-hidden="true">← →</label><button id="fs" type="button" aria-label="Enter fullscreen"><svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button></div>
+  </footer>
+</main>
+<noscript><style>.reader{height:auto;overflow:visible}.stage,.toolbar,.progress{display:none}.nojs img{display:block;width:min(100%,832px);margin:0 auto 1px}</style><div class="nojs" aria-label="Case study pages">
+<img src="pages/01.webp" width="832" height="1295" alt="TradeStation case study, page 01">
+<img src="pages/02.webp" width="832" height="1295" alt="TradeStation case study, page 02">
+<img src="pages/03.webp" width="832" height="1295" alt="TradeStation case study, page 03">
+<img src="pages/04.webp" width="832" height="1295" alt="TradeStation case study, page 04">
+<img src="pages/05.webp" width="832" height="1295" alt="TradeStation case study, page 05">
+<img src="pages/06.webp" width="832" height="1295" alt="TradeStation case study, page 06">
+<img src="pages/07.webp" width="832" height="1295" alt="TradeStation case study, page 07">
+<img src="pages/08.webp" width="832" height="1295" alt="TradeStation case study, page 08">
+<img src="pages/09.webp" width="832" height="1295" alt="TradeStation case study, page 09">
+<img src="pages/10.webp" width="832" height="1295" alt="TradeStation case study, page 10">
+<img src="pages/11.webp" width="832" height="1295" alt="TradeStation case study, page 11">
+<img src="pages/12.webp" width="832" height="1295" alt="TradeStation case study, page 12">
+<img src="pages/13.webp" width="832" height="1295" alt="TradeStation case study, page 13">
+<img src="pages/14.webp" width="832" height="1295" alt="TradeStation case study, page 14">
+<img src="pages/15.webp" width="832" height="1295" alt="TradeStation case study, page 15">
+<img src="pages/16.webp" width="832" height="1295" alt="TradeStation case study, page 16">
+</div></noscript>
+<script>
+(() => {
+  "use strict";
+  const titles = [
+    "TradeStation — overview","Introduction and research","Symbol Header","Flexible structure",
+    "Depth of Market","DSFMarket","Positions — grid view","Table",
+    "Positions — list view","List","Selection logic","Dynamic panel",
+    "Order Entry","Dynamic panel variants","Design and handoff results","Thank you"
+  ];
+  const total = titles.length;
+  const stage = document.querySelector('#stage'), track = document.querySelector('#track');
+  const prev = document.querySelector('#prev'), next = document.querySelector('#next');
+  const count = document.querySelector('#count'), progress = document.querySelector('#progress');
+  const fs = document.querySelector('#fs');
+  const portrait = window.matchMedia('(orientation: portrait)');
+  const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
+  const parsedPage=()=>clamp(Number(location.hash.match(/^#page-(\d{1,2})$/)?.[1]) || 1,1,total);
+  let page=parsedPage(), per=portrait.matches ? 1 : 2, gesture=null, screens=[];
+  const group=()=>Math.floor((page-1)/per);
+  const fit=()=>stage.style.setProperty('--stage-height',stage.clientHeight+'px');
+  function loadNear(g) {
+    for(let i=Math.max(0,g-1);i<=Math.min(screens.length-1,g+1);i++){
+      for(const img of screens[i].querySelectorAll('img[data-src]')){
+        img.src=img.dataset.src; delete img.dataset.src;
+      }
+    }
+  }
+  function position(animate=true,dx=0){
+    track.style.transition = animate ? '' : 'none';
+    track.style.transform = 'translate3d(calc(' + (-100*group()) + '% + ' + dx + 'px),0,0)';
+  }
+  function update(animate=true,hash=true){
+    const g=group(), first=g*per+1, last=Math.min(total,first+per-1);
+    loadNear(g);
+    screens.forEach((s,i)=>s.setAttribute('aria-hidden',i===g?'false':'true'));
+    prev.disabled=g===0; next.disabled=last===total;
+    count.textContent=(first===last?String(first):first+'–'+last)+' / '+total;
+    progress.style.width=(100*last/total)+'%';
+    position(animate);
+    if(hash && location.hash!=='#page-'+String(page).padStart(2,'0')) {
+      history.replaceState(null,'','#page-'+String(page).padStart(2,'0'));
+    }
+  }
+  function build(){
+    track.replaceChildren(); screens=[];
+    for(let start=1;start<=total;start+=per){
+      const s=document.createElement('section'); s.className='screen';
+      s.setAttribute('aria-label','Pages '+start+' to '+Math.min(total,start+per-1));
+      const spread=document.createElement('div'); spread.className='spread';
+      spread.style.setProperty('--page-count',String(Math.min(per,total-start+1)));
+      for(let i=start;i<Math.min(start+per,total+1);i++){
+        const img=document.createElement('img'); img.width=832;img.height=1295;
+        img.alt='Page '+i+' of '+total+': '+titles[i-1]; img.draggable=false;
+        img.decoding='async'; img.dataset.src='pages/'+String(i).padStart(2,'0')+'.webp';
+        spread.append(img);
+      }
+      s.append(spread);track.append(s);screens.push(s);
+    }
+    fit(); update(false,false);
+  }
+  function move(delta){
+    const target=clamp(group()+delta,0,screens.length-1);
+    if(target===group()){position(true);return;}
+    page=target*per+1; update();
+  }
+  prev.addEventListener('click',()=>move(-1)); next.addEventListener('click',()=>move(1));
+  stage.addEventListener('pointerdown', e=>{
+    if(!e.isPrimary || (e.pointerType==='mouse' && e.button!==0) || window.visualViewport?.scale>1.05) return;
+    gesture={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now(),dx:0};
+    stage.setPointerCapture(e.pointerId);stage.classList.add('dragging');
+    position(false);
+  });
+  stage.addEventListener('pointermove', e=>{
+    if(!gesture || e.pointerId!==gesture.id) return;
+    gesture.dx=e.clientX-gesture.x;
+    const edge=(group()===0&&gesture.dx>0)||(group()===screens.length-1&&gesture.dx<0);
+    position(false,edge?gesture.dx*.22:gesture.dx);
+  });
+  function resetGesture(){gesture=null;stage.classList.remove('dragging');}
+  stage.addEventListener('pointerup',e=>{
+    if(!gesture||e.pointerId!==gesture.id) return;
+    const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y,dt=performance.now()-gesture.t;
+    resetGesture();
+    if(Math.abs(dx)>Math.abs(dy) && (Math.abs(dx)>Math.min(90,stage.clientWidth*.14)||(Math.abs(dx)>25&&dt<280))) move(dx<0?1:-1);
+    else if(Math.abs(dx)<9&&Math.abs(dy)<9) move(e.clientX<stage.getBoundingClientRect().left+stage.clientWidth/2?-1:1);
+    else position(true);
+  });
+  for(const event of ['pointercancel','lostpointercapture']) stage.addEventListener(event,()=>{if(gesture){resetGesture();position(true);}});
+  let wheelSum=0, wheelTime=0, wheelLocked=0;
+  stage.addEventListener('wheel',e=>{
+    if(e.ctrlKey||Math.abs(e.deltaX)<=Math.abs(e.deltaY))return;
+    e.preventDefault();
+    const now=performance.now();
+    if(now-wheelTime>180)wheelSum=0;
+    wheelTime=now;wheelSum+=e.deltaX*(e.deltaMode===1?16:1);
+    if(now>wheelLocked && Math.abs(wheelSum)>55){
+      move(wheelSum>0?1:-1);wheelSum=0;wheelLocked=now+450;
+    }
+  },{passive:false});
+  window.addEventListener('keydown',e=>{
+    if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+    if(['ArrowRight','PageDown'].includes(e.key)){e.preventDefault();move(1);}
+    if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();move(-1);}
+    if(e.key==='Home'){e.preventDefault();page=1;update();}
+    if(e.key==='End'){e.preventDefault();page=total;update();}
+  });
+  window.addEventListener('hashchange',()=>{page=parsedPage();update(false,false);});
+  function orientationChanged(){const n=portrait.matches?1:2; if(n!==per){resetGesture();per=n;build();}else fit();}
+  if(portrait.addEventListener)portrait.addEventListener('change',orientationChanged);
+  else portrait.addListener(orientationChanged);
+  if('ResizeObserver'in window) new ResizeObserver(fit).observe(stage);
+  else window.addEventListener('resize',fit);
+  if(!document.documentElement.requestFullscreen||!document.exitFullscreen){fs.hidden=true;fs.style.display='none';}
+  else{
+   fs.addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{}});
+   document.addEventListener('fullscreenchange',()=>{fs.setAttribute('aria-label',document.fullscreenElement?'Exit fullscreen':'Enter fullscreen');fit();});
+  }
+  build();
+})();
+</script>
+</body>
+</html>
